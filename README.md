@@ -18,13 +18,13 @@ The project is split along the classic gateway lines:
 ┌──────────────────────┐   active routes   ┌──────────────────────┐
 │ api-management-      │ ────────────────► │ smart-gateway-       │ ──► tenant backends
 │ service  (control)   │                   │ service  (data)      │
-└──────────┬───────────┘                   └──────────┬───────────┘
-           │                                          │ traffic events
-         MySQL                                        ▼
-                                           ┌──────────────────────┐
-                                           │ analytics-service    │
-                                           └──────────┬───────────┘
-                                                    MongoDB
+└──────┬────────┬──────┘                   └───▲──────────┬───────┘
+       │        │  config changed   ┌───────┐  │          │ traffic events
+     MySQL      └─────────────────► │ Kafka │ ─┘          ▼
+                                    └───────┘  ┌──────────────────────┐
+                                               │ analytics-service    │
+                                               └──────────┬───────────┘
+                                                        MongoDB
 ```
 
 ## Services
@@ -32,7 +32,7 @@ The project is split along the classic gateway lines:
 | Service | Port | Role | Main storage | Status | Docs |
 |---|---|---|---|---|---|
 | `api-management-service` | 8081 | Control plane: organizations, tenant admins, routes, versioning, audit | MySQL | Implemented | [README](api-management-service/README.md) |
-| `smart-gateway-service` | 8080 | Data plane: proxies requests to tenant backends | Redis | Skeleton (health endpoint only) | [folder](smart-gateway-service/) |
+| `smart-gateway-service` | 8080 | Data plane: proxies requests to tenant backends | Redis | In progress: loads routes and reloads them on Kafka change events; no proxying yet | [README](smart-gateway-service/README.md) |
 | `analytics-service` | 8082 | Collects and reports gateway traffic | MongoDB | Skeleton (health endpoint only) | [folder](analytics-service/) |
 
 Each service is its own Spring Boot application with its own `pom.xml`, and
@@ -44,14 +44,21 @@ can be built and run on its own.
 - MySQL + Spring Data JPA + Flyway (management)
 - Redis (gateway)
 - MongoDB (analytics)
-- Kafka, for communication between services (planned)
+- Kafka, for communication between services (configuration change events)
 - JWT (HS256) authentication
 
 ## Getting started
 
-Prerequisites: Java 21, plus the storage each service needs (MySQL, Redis, MongoDB).
+Prerequisites: Java 21, Docker, plus the storage each service needs (MySQL, Redis, MongoDB).
 
-Run any service from its folder:
+Start Redis and Kafka with the included `compose.yaml`:
+
+```bash
+docker compose up -d
+```
+
+Then run any service from its folder (start `api-management-service` before
+`smart-gateway-service`, since the gateway loads its routes on startup):
 
 ```bash
 cd api-management-service
@@ -67,5 +74,6 @@ configuration and its API.
 gatekeeper/
 ├── api-management-service/   control plane
 ├── smart-gateway-service/    data plane
-└── analytics-service/        analytics
+├── analytics-service/        analytics
+└── compose.yaml              Redis + Kafka for local development
 ```
