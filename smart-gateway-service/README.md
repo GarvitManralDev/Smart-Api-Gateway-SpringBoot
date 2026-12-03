@@ -1,15 +1,48 @@
 # Smart Gateway Service
 
-The **data plane** of Gatekeeper. This service will sit in front of each
-organization's backend APIs and forward live traffic to them, applying the
+The **data plane** of Gatekeeper. This service sits in front of each
+organization's backend APIs and forwards live traffic to them, applying the
 route settings configured in the
 [api-management-service](../api-management-service/).
 
 Runs on `http://localhost:8080`.
 
-> **Status:** work in progress. The gateway can already load the active routes
-> from the management service and reload them when they change. It does not
-> proxy requests yet.
+---
+
+## Request flow
+
+Every request that is not `/health` goes through these steps:
+
+| # | Step | Result when it fails |
+|---|---|---|
+| 1 | Find the most specific active route whose `pathPattern` matches, then check `allowedMethods` | `404`, or `405` with an `Allow` header |
+| 2 | Rate limit per route and client IP: `requestsPerMinute` in a 60 second window kept in Redis | `429` with `Retry-After` |
+| 3 | Idempotency (POST on routes with `idempotencyEnabled`): an `Idempotency-Key` header is required, and a repeated key gets the stored response back with `Idempotent-Replayed: true` | `400` if the key is missing, `409` if the same key is still in progress |
+| 4 | Apply the route's `REQUEST` header rules and set `X-Correlation-ID` | |
+| 5 | Forward to `targetBaseUrl + targetPathPrefix + rest of the path`, with `responseTimeoutMs` as the timeout | `504` on timeout, `502` if the target can't be reached |
+| 6 | Apply the route's `RESPONSE` header rules | |
+| 7 | Store the response in Redis for 24 hours if idempotency applied (responses below 500 only; otherwise the key is released so the client can retry) | |
+| 8 | Return the target's status, headers and body to the client | |
+
+Path rewrite example: route `/acme/orders/**` with target prefix `/api/orders`
+sends `GET /acme/orders/42?expand=items` to `{targetBaseUrl}/api/orders/42?expand=items`.
+
+Header rules: `ADD` sets the header (replacing any value already there),
+`REMOVE` deletes it. Hop-by-hop headers (`Connection`, `Host`,
+`Transfer-Encoding`, …) are never copied across.
+
+Errors created by the gateway itself are JSON:
+
+```json
+{
+  "status": 429,
+  "message": "Rate limit exceeded",
+  "correlationId": "e1ab7d0c-662c-4ab1-96cb-1286fea481a7",
+  "timestamp": "2026-12-04T02:06:34.700048"
+}
+```
+
+If Redis is down, routes that use rate limiting or idempotency return `503`.
 
 ---
 
@@ -39,12 +72,16 @@ service and keeps them up to date through Kafka.
    `GATEWAY_SERVICE` role. The token is cached and renewed 30 seconds before it
    expires, or straight away if a request comes back `401`.
 2. **Load on startup.** `GatewayConfigurationLoader` runs once at startup and
-   fetches all active routes from `GET /api/gateway/routes`.
-3. **Change event.** When configuration changes in the management service, it
-   publishes a `GATEWAY_CONFIGURATION_CHANGED` event to Kafka. The event is sent
-   only after the database transaction commits.
+   fetches all active routes from `GET /api/gateway/routes`. If the management
+   service is down, the gateway still starts (with no routes) and picks them up
+   on the next change event.
+3. **Change event.** When a route is created, updated, activated, deactivated
+   or deleted, or an organization's status changes or it is deleted, the
+   management service publishes a `GATEWAY_CONFIGURATION_CHANGED` event to
+   Kafka. The event is sent only after the database transaction commits.
 4. **Reload.** `ConfigurationEventConsumer` receives the event and asks the
-   loader to fetch the routes again.
+   loader to fetch the routes again. If that fails, the gateway keeps serving
+   the routes it already has.
 
 ### Change event
 
@@ -90,6 +127,7 @@ Each route returned by the management service (`GatewayRoute`) contains:
 | API | Purpose |
 |---|---|
 | `GET /health` | Check that the service is up |
+| `ANY /{org-slug}/**` | Proxied to the matching route's target (see [Request flow](#request-flow)) |
 
 ---
 
@@ -131,16 +169,13 @@ seed data. Change the password before using this anywhere other than locally.
    ./mvnw spring-boot:run
    ```
 
-On startup the gateway logs the routes it loaded. Rename an organization in the
-management service and the gateway logs the change event and reloads.
+On startup the gateway logs how many routes it loaded. Create a route for an
+active organization in the management service and the gateway logs the change
+event and reloads. Then call it through the gateway, e.g.
+`curl -i localhost:8080/acme/orders/42`.
 
 ---
 
 ## Roadmap
 
-- Proxy incoming requests to the matching route's backend
-- Enforce allowed methods, timeouts and header rules
-- Per-route rate limiting backed by Redis
-- Idempotency key handling
 - Publish traffic events to the analytics service
-- Publish change events for route create, update and delete as well

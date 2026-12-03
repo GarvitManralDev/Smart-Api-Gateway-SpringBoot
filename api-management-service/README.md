@@ -88,3 +88,27 @@ Postman collection in [`postman/`](postman/gatekeeper.postman_collection.json).
 | API | Purpose |
 |---|---|
 | `GET /api/gateway/routes` | Give the gateway the list of routes it should currently serve |
+
+---
+
+## Gateway change events
+
+Whenever something changes which routes the gateway should serve, this service
+publishes a `GATEWAY_CONFIGURATION_CHANGED` event to the Kafka topic
+`gatekeeper.gateway-configuration`. The event is sent only after the database
+transaction commits. The gateway then reloads its routes from
+`GET /api/gateway/routes`.
+
+| Change | `changeType` |
+|---|---|
+| Route created | `ROUTE_CREATED` |
+| Route updated | `ROUTE_UPDATED` |
+| Route turned on / off | `ROUTE_ACTIVATED` / `ROUTE_DEACTIVATED` |
+| Route deleted | `ROUTE_DELETED` |
+| Organization renamed | `ORGANIZATION_UPDATED` |
+| Organization activated or suspended | `ORGANIZATION_STATUS_CHANGED` |
+| Organization deleted | `ORGANIZATION_DELETED` |
+
+Kafka must be running for these events (`docker compose up -d` from the
+repository root). Set `KAFKA_BOOTSTRAP_SERVERS` to point at another broker
+(default `localhost:9092`).

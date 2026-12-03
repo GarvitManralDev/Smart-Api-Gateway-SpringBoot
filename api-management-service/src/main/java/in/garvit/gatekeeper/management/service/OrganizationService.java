@@ -129,6 +129,9 @@ public class OrganizationService {
                 "ORGANIZATION", id.toString(), startedAt,
                 "Organization name and slug updated");
 
+        configurationEventService.publish("ORGANIZATION_STATUS_CHANGED",
+                organization.getId(), null, null);
+
         return OrganizationResponse.from(organization);
     }
 
@@ -144,6 +147,9 @@ public class OrganizationService {
         auditService.record(organization, "UPDATE_ORGANIZATION",
                 "ORGANIZATION", id.toString(), startedAt,
                 "Organization name and slug updated");
+
+        configurationEventService.publish("ORGANIZATION_DELETED",
+                organization.getId(), null, null);
     }
 
 

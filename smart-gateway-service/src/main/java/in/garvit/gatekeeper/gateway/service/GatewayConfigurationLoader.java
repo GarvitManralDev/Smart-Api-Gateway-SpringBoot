@@ -10,10 +10,15 @@ import java.util.List;
 
 @Component
 public class GatewayConfigurationLoader implements ApplicationRunner {
-    private final ManagementApiClient managementApiClient;
 
-    public GatewayConfigurationLoader(ManagementApiClient managementApiClient) {
+    private final ManagementApiClient managementApiClient;
+    private final RouteRegistry routeRegistry;
+
+    public GatewayConfigurationLoader(ManagementApiClient managementApiClient,
+                                      RouteRegistry routeRegistry) {
+
         this.managementApiClient = managementApiClient;
+        this.routeRegistry = routeRegistry;
     }
 
     @Override
@@ -21,12 +26,17 @@ public class GatewayConfigurationLoader implements ApplicationRunner {
         refresh();
     }
 
-    public void refresh() {
-        List<GatewayRoute> routes = managementApiClient.fetchActiveRoutes();
+    // On failure the gateway keeps serving the routes it already has.
+    public synchronized void refresh() {
+        try {
+            List<GatewayRoute> routes = managementApiClient.fetchActiveRoutes();
 
-        //demo
-        for(GatewayRoute route : routes) {
-            System.out.println("Route : " + route.getTargetPathPrefix());
+            routeRegistry.replaceAll(routes);
+
+            System.out.println("Gateway loaded " + routes.size() + " active routes");
+        }
+        catch(Exception exception) {
+            System.out.println("Could not load routes from API Management: " + exception.getMessage());
         }
     }
 }

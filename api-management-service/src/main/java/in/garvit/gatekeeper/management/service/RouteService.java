@@ -7,6 +7,7 @@ import in.garvit.gatekeeper.management.dto.responseDto.AuditRecordResponse;
 import in.garvit.gatekeeper.management.dto.responseDto.RouteResponse;
 import in.garvit.gatekeeper.management.dto.responseDto.RouteVersionResponse;
 import in.garvit.gatekeeper.management.entity.*;
+import in.garvit.gatekeeper.management.event.GatewayConfigurationEventService;
 import in.garvit.gatekeeper.management.exception.ApiException;
 import in.garvit.gatekeeper.management.repository.ApiRouteRepository;
 import in.garvit.gatekeeper.management.repository.ControlPlaneAuditRecordRepository;
@@ -29,17 +30,20 @@ public class RouteService {
     private final TenantContext tenantContext;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
+    private final GatewayConfigurationEventService configurationEventService;
 
     public RouteService(ApiRouteRepository apiRouteRepository,
                         RouteConfigurationVersionRepository versionRepository,
                         ControlPlaneAuditRecordRepository auditRecordRepository, TenantContext tenantContext,
-                        AuditService auditService, ObjectMapper objectMapper) {
+                        AuditService auditService, ObjectMapper objectMapper,
+                        GatewayConfigurationEventService configurationEventService) {
         this.apiRouteRepository = apiRouteRepository;
         this.versionRepository = versionRepository;
         this.auditRecordRepository = auditRecordRepository;
         this.tenantContext = tenantContext;
         this.auditService = auditService;
         this.objectMapper = objectMapper;
+        this.configurationEventService = configurationEventService;
     }
 
     @Transactional
@@ -65,6 +69,10 @@ public class RouteService {
         auditService.record(organization, "CREATE_ROUTE",
                 "API_ROUTE", route.getRouteId(), startedAt,
                 "Route configuration version 1 created");
+
+        configurationEventService.publish("ROUTE_CREATED", organization.getId(),
+                route.getRouteId(), route.getConfigurationVersion());
+
         return RouteResponse.from(route);
     }
 
@@ -103,6 +111,9 @@ public class RouteService {
                 route.getRouteId(), startedAt, "Route configuration version " +
                         route.getConfigurationVersion() + " created");
 
+        configurationEventService.publish("ROUTE_UPDATED", organization.getId(),
+                route.getRouteId(), route.getConfigurationVersion());
+
         return RouteResponse.from(route);
     }
 
@@ -124,6 +135,9 @@ public class RouteService {
         auditService.record(organization, action, "API_ROUTE", route.getRouteId(), startedAt,
                 "Route configuration version " + route.getConfigurationVersion() + " created");
 
+        configurationEventService.publish("ROUTE_" + changeType, organization.getId(),
+                route.getRouteId(), route.getConfigurationVersion());
+
         return RouteResponse.from(route);
     }
 
@@ -142,6 +156,9 @@ public class RouteService {
                 "Final configuration saved as version " + route.getConfigurationVersion());
 
         apiRouteRepository.delete(route);
+
+        configurationEventService.publish("ROUTE_DELETED", organization.getId(),
+                route.getRouteId(), route.getConfigurationVersion());
     }
 
     @Transactional(readOnly = true)

@@ -32,7 +32,7 @@ The project is split along the classic gateway lines:
 | Service | Port | Role | Main storage | Status | Docs |
 |---|---|---|---|---|---|
 | `api-management-service` | 8081 | Control plane: organizations, tenant admins, routes, versioning, audit | MySQL | Implemented | [README](api-management-service/README.md) |
-| `smart-gateway-service` | 8080 | Data plane: proxies requests to tenant backends | Redis | In progress: loads routes and reloads them on Kafka change events; no proxying yet | [README](smart-gateway-service/README.md) |
+| `smart-gateway-service` | 8080 | Data plane: proxies requests to tenant backends | Redis | Implemented: routing, rate limiting, idempotency, header rules, live route reload over Kafka | [README](smart-gateway-service/README.md) |
 | `analytics-service` | 8082 | Collects and reports gateway traffic | MongoDB | Skeleton (health endpoint only) | [folder](analytics-service/) |
 
 Each service is its own Spring Boot application with its own `pom.xml`, and
