@@ -4,6 +4,11 @@ services:
     ports:
       - "6379:6379"
 
+  mongodb:
+    image: mongo:8
+    ports:
+      - "27017:27017"
+
   kafka:
     image: apache/kafka:4.4.0
     ports:

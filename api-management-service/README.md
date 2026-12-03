@@ -112,3 +112,42 @@ transaction commits. The gateway then reloads its routes from
 Kafka must be running for these events (`docker compose up -d` from the
 repository root). Set `KAFKA_BOOTSTRAP_SERVERS` to point at another broker
 (default `localhost:9092`).
+
+---
+
+## Configuration
+
+Set in `src/main/resources/application.properties`.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `spring.datasource.url` | `jdbc:mysql://localhost:3306/gatekeeper_management` | MySQL database |
+| `spring.datasource.username` / `password` | `root` / `root` | MySQL login |
+| `security.jwt.secret` | demo secret (`GATEKEEPER_JWT_SECRET`) | Signs login tokens. Must match analytics-service |
+| `security.jwt.expiration-seconds` | `3600` | How long a token is valid |
+| `spring.kafka.bootstrap-servers` | `localhost:9092` (`KAFKA_BOOTSTRAP_SERVERS`) | Kafka for change events |
+| `gateway.kafka.configuration-topic` | `gatekeeper.gateway-configuration` | Topic for change events |
+
+Flyway creates the schema and these default accounts on first start:
+
+| Username | Password | Role |
+|---|---|---|
+| `platform-admin` | `platform123` | `PLATFORM_ADMIN` |
+| `gateway-service` | `gateway123` | `GATEWAY_SERVICE` |
+
+Change them before using this anywhere other than locally.
+
+---
+
+## Running locally
+
+1. Create an empty MySQL database named `gatekeeper_management`.
+2. Start Kafka from the repository root: `docker compose up -d`.
+3. Start the service:
+
+   ```bash
+   cd api-management-service
+   ./mvnw spring-boot:run
+   ```
+
+4. Open `http://localhost:8081` and log in as `platform-admin`.

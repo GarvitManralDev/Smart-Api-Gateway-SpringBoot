@@ -2,6 +2,8 @@ package in.garvit.gatekeeper.gateway.service;
 
 import in.garvit.gatekeeper.gateway.dto.GatewayRoute;
 import in.garvit.gatekeeper.gateway.dto.responseDto.GatewayErrorResponse;
+import in.garvit.gatekeeper.gateway.event.TrafficEvent;
+import in.garvit.gatekeeper.gateway.event.TrafficEventPublisher;
 import in.garvit.gatekeeper.gateway.exception.GatewayPolicyException;
 import in.garvit.gatekeeper.gateway.model.CompiledRoute;
 import in.garvit.gatekeeper.gateway.model.RateLimitResult;
@@ -30,32 +32,50 @@ public class GatewayService {
     private final IdempotencyService idempotencyService;
     private final HeaderService headerService;
     private final ProxyService proxyService;
+    private final TrafficEventPublisher trafficEventPublisher;
 
     public GatewayService(RouteRegistry routeRegistry, ObjectMapper objectMapper,
                           RateLimitService rateLimitService, IdempotencyService idempotencyService,
-                          HeaderService headerService, ProxyService proxyService) {
+                          HeaderService headerService, ProxyService proxyService,
+                          TrafficEventPublisher trafficEventPublisher) {
         this.routeRegistry = routeRegistry;
         this.objectMapper = objectMapper;
         this.rateLimitService = rateLimitService;
         this.idempotencyService = idempotencyService;
         this.headerService = headerService;
         this.proxyService = proxyService;
+        this.trafficEventPublisher = trafficEventPublisher;
     }
 
     public ResponseEntity<byte[]> handle(HttpServletRequest request) {
+        long startedAt = System.nanoTime();
         String correlationId = correlationId(request);
+
+        // 1. Find the route for the incoming request
+        Optional<CompiledRoute> matchedRoute = routeRegistry.find(request.getRequestURI());
+
+        if(!matchedRoute.isPresent()) {
+            return error(HttpStatus.NOT_FOUND, "No active route matches this request",
+                    correlationId, null);
+        }
+
+        ResponseEntity<byte[]> response = process(request, matchedRoute.get(), correlationId);
+
+        // Every request that matched a route is reported to analytics
+        GatewayRoute route = matchedRoute.get().getGatewayRoute();
+        trafficEventPublisher.publish(new TrafficEvent(UUID.randomUUID().toString(), correlationId,
+                route.getOrganizationId(), route.getRouteId(), request.getMethod(), request.getRequestURI(),
+                response.getStatusCode().value(), (System.nanoTime() - startedAt) / 1_000_000,
+                LocalDateTime.now()));
+
+        return response;
+    }
+
+    private ResponseEntity<byte[]> process(HttpServletRequest request, CompiledRoute compiledRoute,
+                                           String correlationId) {
         HttpHeaders policyHeaders = new HttpHeaders();
 
         try {
-            // 1. Find the route for the incoming request
-            Optional<CompiledRoute> matchedRoute = routeRegistry.find(request.getRequestURI());
-
-            if(!matchedRoute.isPresent()) {
-                return error(HttpStatus.NOT_FOUND, "No active route matches this request",
-                        correlationId, null);
-            }
-
-            CompiledRoute compiledRoute = matchedRoute.get();
             GatewayRoute route = compiledRoute.getGatewayRoute();
 
             if(!route.getAllowedMethods().contains(request.getMethod())) {

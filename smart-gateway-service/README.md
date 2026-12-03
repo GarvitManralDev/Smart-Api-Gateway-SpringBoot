@@ -24,6 +24,11 @@ Every request that is not `/health` goes through these steps:
 | 7 | Store the response in Redis for 24 hours if idempotency applied (responses below 500 only; otherwise the key is released so the client can retry) | |
 | 8 | Return the target's status, headers and body to the client | |
 
+After step 8, every request that matched a route is published as a traffic
+event to the Kafka topic `gatekeeper.gateway-traffic` for the
+[analytics-service](../analytics-service/README.md). This happens
+asynchronously, so it never slows down the response.
+
 Path rewrite example: route `/acme/orders/**` with target prefix `/api/orders`
 sends `GET /acme/orders/42?expand=items` to `{targetBaseUrl}/api/orders/42?expand=items`.
 
@@ -144,6 +149,7 @@ overridden with the environment variable shown.
 | `spring.kafka.bootstrap-servers` | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` |
 | `gateway.kafka.configuration-topic` | | `gatekeeper.gateway-configuration` |
 | `gateway.kafka.configuration-group` | | `smart-gateway-service` |
+| `gateway.kafka.traffic-topic` | | `gatekeeper.gateway-traffic` |
 
 The default service account is created by the management service's Flyway
 seed data. Change the password before using this anywhere other than locally.
@@ -152,7 +158,7 @@ seed data. Change the password before using this anywhere other than locally.
 
 ## Running locally
 
-1. Start Redis and Kafka from the repository root:
+1. Start Redis, MongoDB and Kafka from the repository root:
 
    ```bash
    docker compose up -d
@@ -173,9 +179,3 @@ On startup the gateway logs how many routes it loaded. Create a route for an
 active organization in the management service and the gateway logs the change
 event and reloads. Then call it through the gateway, e.g.
 `curl -i localhost:8080/acme/orders/42`.
-
----
-
-## Roadmap
-
-- Publish traffic events to the analytics service
